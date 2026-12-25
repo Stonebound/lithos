@@ -4,9 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services\Dns;
 
-use App\Concerns\NormalizesRecordLists;
-use App\Concerns\NormalizesStringValues;
 use App\Models\SrvRecord;
+use App\Utils\ValueNormalizer;
 use GuzzleHttp\Client;
 use Illuminate\Support\Facades\Config;
 use RuntimeException;
@@ -20,9 +19,6 @@ use ToshY\BunnyNet\Model\Api\Core\DnsZone\UpdateDnsRecord;
 
 class BunnySrvDnsProvider implements SrvDnsProvider
 {
-    use NormalizesRecordLists;
-    use NormalizesStringValues;
-
     private readonly BunnyHttpClient $httpClient;
 
     public function __construct(?Client $client = null)
@@ -80,7 +76,7 @@ class BunnySrvDnsProvider implements SrvDnsProvider
 
                 $matchedIndex = $index;
                 $usedIndexes[] = $index;
-                $matches[] = $this->requireInt($record['Id'] ?? null, 'Bunny DNS record id');
+                $matches[] = ValueNormalizer::requireInt($record['Id'] ?? null, 'Bunny DNS record id');
 
                 break;
             }
@@ -141,11 +137,11 @@ class BunnySrvDnsProvider implements SrvDnsProvider
             'search' => $domain,
         ]);
         $contents = $this->responseContents($this->httpClient->request($model));
-        $zones = self::normalizeRecordList($contents['Items'] ?? []);
+        $zones = ValueNormalizer::recordList($contents['Items'] ?? []);
 
         foreach ($zones as $zone) {
             if (($zone['Domain'] ?? null) === $domain) {
-                return $this->requireInt($zone['Id'] ?? null, 'Bunny DNS zone id');
+                return ValueNormalizer::requireInt($zone['Id'] ?? null, 'Bunny DNS zone id');
             }
         }
 
@@ -168,7 +164,7 @@ class BunnySrvDnsProvider implements SrvDnsProvider
 
         $contents = $this->responseContents($this->httpClient->request($model));
 
-        return $this->requireInt($contents['Id'] ?? null, 'Bunny DNS record id');
+        return ValueNormalizer::requireInt($contents['Id'] ?? null, 'Bunny DNS record id');
     }
 
     /**
@@ -178,7 +174,7 @@ class BunnySrvDnsProvider implements SrvDnsProvider
     {
         $contents = $this->responseContents($this->httpClient->request(new GetDnsZone($this->getZoneId())));
 
-        return self::normalizeRecordList($contents['Records'] ?? []);
+        return ValueNormalizer::recordList($contents['Records'] ?? []);
     }
 
     /**
@@ -187,8 +183,8 @@ class BunnySrvDnsProvider implements SrvDnsProvider
     private function expectedRecords(SrvRecord $srvRecord): array
     {
         $records = [[
-            'name' => $this->normalizeName('_minecraft._tcp.'.$srvRecord->subdomain),
-            'value' => $this->normalizeValue($this->baseTarget()),
+            'name' => rtrim('_minecraft._tcp.'.$srvRecord->subdomain, '.'),
+            'value' => rtrim($this->baseTarget(), '.'),
             'port' => $srvRecord->port,
             'priority' => 0,
             'weight' => 5,
@@ -197,8 +193,8 @@ class BunnySrvDnsProvider implements SrvDnsProvider
 
         foreach ($this->additionalSubdomains() as $prefix) {
             $records[] = [
-                'name' => $this->normalizeName('_minecraft._tcp.'.$srvRecord->subdomain.'.'.$prefix),
-                'value' => $this->normalizeValue($this->additionalTarget($prefix)),
+                'name' => rtrim('_minecraft._tcp.'.$srvRecord->subdomain.'.'.$prefix, '.'),
+                'value' => rtrim($this->additionalTarget($prefix), '.'),
                 'port' => $srvRecord->port,
                 'priority' => 0,
                 'weight' => 5,
@@ -215,22 +211,12 @@ class BunnySrvDnsProvider implements SrvDnsProvider
      */
     private function recordMatches(array $record, array $expectedRecord): bool
     {
-        return $this->normalizeName(self::normalizeStringValue($record['Name'] ?? null)) === $expectedRecord['name']
-            && $this->normalizeValue(self::normalizeStringValue($record['Value'] ?? null)) === $expectedRecord['value']
-            && $this->intValue($record['Port'] ?? null) === $expectedRecord['port']
-            && $this->intValue($record['Priority'] ?? null) === $expectedRecord['priority']
-            && $this->intValue($record['Weight'] ?? null) === $expectedRecord['weight']
-            && $this->intValue($record['Ttl'] ?? null) === $expectedRecord['ttl'];
-    }
-
-    private function normalizeName(string $name): string
-    {
-        return rtrim($name, '.');
-    }
-
-    private function normalizeValue(string $value): string
-    {
-        return rtrim($value, '.');
+        return rtrim(ValueNormalizer::string($record['Name'] ?? null), '.') === $expectedRecord['name']
+            && rtrim(ValueNormalizer::string($record['Value'] ?? null), '.') === $expectedRecord['value']
+            && ValueNormalizer::int($record['Port'] ?? null) === $expectedRecord['port']
+            && ValueNormalizer::int($record['Priority'] ?? null) === $expectedRecord['priority']
+            && ValueNormalizer::int($record['Weight'] ?? null) === $expectedRecord['weight']
+            && ValueNormalizer::int($record['Ttl'] ?? null) === $expectedRecord['ttl'];
     }
 
     /**
@@ -253,21 +239,11 @@ class BunnySrvDnsProvider implements SrvDnsProvider
     }
 
     /**
-     * @return array<int, string>
+     * @return list<string>
      */
     private function additionalSubdomains(): array
     {
-        $subdomains = Config::array('services.dns.additional_subdomains', []);
-
-        $normalized = [];
-
-        foreach ($subdomains as $subdomain) {
-            if (is_string($subdomain) && $subdomain !== '') {
-                $normalized[] = $subdomain;
-            }
-        }
-
-        return $normalized;
+        return ValueNormalizer::stringList(Config::array('services.dns.additional_subdomains', []));
     }
 
     private function additionalTarget(string $prefix): string
@@ -293,31 +269,5 @@ class BunnySrvDnsProvider implements SrvDnsProvider
     private function ttl(): int
     {
         return Config::integer('services.dns.ttl');
-    }
-
-    private function requireInt(mixed $value, string $label): int
-    {
-        if (is_int($value)) {
-            return $value;
-        }
-
-        if (is_numeric($value)) {
-            return (int) $value;
-        }
-
-        throw new RuntimeException($label.' is missing or invalid.');
-    }
-
-    private function intValue(mixed $value): int
-    {
-        if (is_int($value)) {
-            return $value;
-        }
-
-        if (is_numeric($value)) {
-            return (int) $value;
-        }
-
-        return 0;
     }
 }

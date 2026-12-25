@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace App\Services;
 
-use App\Concerns\NormalizesStringValues;
 use App\Enums\OverrideRuleType;
 use App\Models\OverrideRule;
 use App\Models\Release;
+use App\Utils\ValueNormalizer;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Storage;
@@ -15,8 +15,6 @@ use Symfony\Component\Yaml\Yaml;
 
 class OverrideApplier
 {
-    use NormalizesStringValues;
-
     /**
      * Apply overrides to files in $sourceDir, output to $preparedDir.
      */
@@ -84,8 +82,8 @@ class OverrideApplier
     protected function applyRule(OverrideRule $rule, string $root): void
     {
         if ($rule->type === OverrideRuleType::FileAdd) {
-            $payload = $this->payloadArray($rule->payload);
-            $overwrite = $this->boolValue($payload['overwrite'] ?? true);
+            $payload = ValueNormalizer::record($rule->payload);
+            $overwrite = ValueNormalizer::bool($payload['overwrite'] ?? true);
 
             $disk = Storage::disk('local');
 
@@ -120,7 +118,7 @@ class OverrideApplier
         }
 
         $disk = Storage::disk('local');
-        $patterns = $this->pathPatterns($rule);
+        $patterns = ValueNormalizer::stringList($rule->path_patterns);
 
         foreach ($this->localFiles($root) as $file) {
             $relative = ltrim(str_replace($root.'/', '', $file), '/');
@@ -143,11 +141,11 @@ class OverrideApplier
             }
 
             if ($rule->type === OverrideRuleType::TextReplace) {
-                $this->applyTextReplace($file, $this->payloadArray($rule->payload));
+                $this->applyTextReplace($file, ValueNormalizer::record($rule->payload));
             } elseif ($rule->type === OverrideRuleType::JsonPatch) {
-                $this->applyJsonPatch($file, $this->payloadArray($rule->payload));
+                $this->applyJsonPatch($file, ValueNormalizer::record($rule->payload));
             } elseif ($rule->type === OverrideRuleType::YamlPatch) {
-                $this->applyYamlPatch($file, $this->payloadArray($rule->payload));
+                $this->applyYamlPatch($file, ValueNormalizer::record($rule->payload));
             } elseif ($rule->type === OverrideRuleType::FileRemove) {
                 $disk->delete($file);
             }
@@ -201,7 +199,7 @@ class OverrideApplier
                     continue;
                 }
 
-                $patterns = $this->pathPatterns($rule);
+                $patterns = ValueNormalizer::stringList($rule->path_patterns);
                 foreach ($patterns as $pattern) {
                     if (fnmatch($pattern, $relative)) {
                         if (! $this->wouldModify($rule, $remoteFile)) {
@@ -274,7 +272,7 @@ class OverrideApplier
         if (! is_array($data)) {
             return;
         }
-        $merge = $this->mergePayload($payload);
+        $merge = ValueNormalizer::array($payload['merge'] ?? []);
         $data = $this->recursiveMerge($data, $merge);
         $out = json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
         Storage::disk('local')->put($path, $out);
@@ -290,7 +288,7 @@ class OverrideApplier
         if (! is_array($data)) {
             return;
         }
-        $merge = $this->mergePayload($payload);
+        $merge = ValueNormalizer::array($payload['merge'] ?? []);
         $data = $this->recursiveMerge($data, $merge);
         $out = Yaml::dump($data, 4);
         Storage::disk('local')->put($path, $out);
@@ -321,7 +319,7 @@ class OverrideApplier
         if ($rule->type === OverrideRuleType::TextReplace) {
             $newContent = $content;
 
-            foreach ($this->normalizeTextReplacePayloads($this->payloadArray($rule->payload)) as $payload) {
+            foreach ($this->normalizeTextReplacePayloads(ValueNormalizer::record($rule->payload)) as $payload) {
                 $search = $payload['search'];
                 $replace = $payload['replace'];
                 $regex = $payload['regex'];
@@ -343,7 +341,7 @@ class OverrideApplier
             if (! is_array($data)) {
                 return false;
             }
-            $merge = $this->mergePayload($this->payloadArray($rule->payload));
+            $merge = ValueNormalizer::array(ValueNormalizer::record($rule->payload)['merge'] ?? []);
             $newData = $this->recursiveMerge($data, $merge);
 
             return $data !== $newData;
@@ -358,7 +356,7 @@ class OverrideApplier
             if (! is_array($data)) {
                 return false;
             }
-            $merge = $this->mergePayload($this->payloadArray($rule->payload));
+            $merge = ValueNormalizer::array(ValueNormalizer::record($rule->payload)['merge'] ?? []);
             $newData = $this->recursiveMerge($data, $merge);
 
             return $data !== $newData;
@@ -388,9 +386,9 @@ class OverrideApplier
             }
 
             $normalized[] = [
-                'search' => self::normalizeStringValue($singlePayload['search'] ?? ''),
-                'replace' => self::normalizeStringValue($singlePayload['replace'] ?? ''),
-                'regex' => $this->boolValue($singlePayload['regex'] ?? false),
+                'search' => ValueNormalizer::string($singlePayload['search'] ?? ''),
+                'replace' => ValueNormalizer::string($singlePayload['replace'] ?? ''),
+                'regex' => ValueNormalizer::bool($singlePayload['regex'] ?? false),
             ];
         }
 
@@ -403,38 +401,6 @@ class OverrideApplier
     private function localFiles(string $directory): array
     {
         return Storage::disk('local')->allFiles($directory);
-    }
-
-    /**
-     * @return array<int, string>
-     */
-    private function pathPatterns(OverrideRule $rule): array
-    {
-        $patterns = $rule->path_patterns;
-
-        $normalized = [];
-
-        foreach ($patterns as $pattern) {
-            if (is_string($pattern) && $pattern !== '') {
-                $normalized[] = $pattern;
-            }
-        }
-
-        return $normalized;
-    }
-
-    /**
-     * @param  array<mixed>|null  $payload
-     * @return array<string, mixed>
-     */
-    private function payloadArray(?array $payload): array
-    {
-        if ($payload === null) {
-            return [];
-        }
-
-        /** @var array<string, mixed> $payload */
-        return $payload;
     }
 
     /**
@@ -456,36 +422,13 @@ class OverrideApplier
                 continue;
             }
 
-            $fromUploads = self::normalizeStringList($fileData['from_upload'] ?? []);
+            $fromUploads = ValueNormalizer::stringList($fileData['from_upload'] ?? []);
             $entries[] = [
-                'to' => self::normalizeStringValue($fileData['to'] ?? ''),
+                'to' => ValueNormalizer::string($fileData['to'] ?? ''),
                 'from_upload' => $fromUploads[0] ?? null,
             ];
         }
 
         return $entries;
-    }
-
-    /**
-     * @param  array<mixed>  $payload
-     */
-    private function mergePayload(array $payload): array
-    {
-        $merge = $payload['merge'] ?? [];
-
-        return is_array($merge) ? $merge : [];
-    }
-
-    private function boolValue(mixed $value): bool
-    {
-        if (is_bool($value)) {
-            return $value;
-        }
-
-        if (is_string($value)) {
-            return filter_var($value, FILTER_VALIDATE_BOOL);
-        }
-
-        return (bool) $value;
     }
 }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Dns;
 
 use App\Models\SrvRecord;
+use App\Utils\ValueNormalizer;
 use Illuminate\Support\Facades\Config;
 use LKDev\HetznerCloud\HetznerAPIClient;
 use LKDev\HetznerCloud\Models\Zones\Record;
@@ -255,21 +256,11 @@ class HetznerSrvDnsProvider implements SrvDnsProvider
     }
 
     /**
-     * @return array<int, string>
+     * @return list<string>
      */
     private function additionalSubdomains(): array
     {
-        $subdomains = Config::array('services.dns.additional_subdomains', []);
-
-        $normalized = [];
-
-        foreach ($subdomains as $subdomain) {
-            if (is_string($subdomain) && $subdomain !== '') {
-                $normalized[] = $subdomain;
-            }
-        }
-
-        return $normalized;
+        return ValueNormalizer::stringList(Config::array('services.dns.additional_subdomains', []));
     }
 
     private function additionalTarget(string $prefix): string

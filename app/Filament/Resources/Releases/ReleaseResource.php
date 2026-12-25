@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Releases;
 
-use App\Concerns\NormalizesStringValues;
 use App\Enums\FileChangeType;
 use App\Enums\ReleaseStatus;
 use App\Filament\Resources\Releases\Pages\CreateRelease;
@@ -25,6 +24,7 @@ use App\Services\Providers\ProviderResolver;
 use App\Services\PterodactylService;
 use App\Services\RemoteSnapshotService;
 use App\Services\SftpService;
+use App\Utils\ValueNormalizer;
 use BackedEnum;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
@@ -33,8 +33,6 @@ use Filament\Tables\Table;
 
 class ReleaseResource extends Resource
 {
-    use NormalizesStringValues;
-
     protected static ?string $model = Release::class;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedRocketLaunch;
@@ -120,7 +118,7 @@ class ReleaseResource extends Resource
         /** @var ModpackImporter $importer */
         $importer = app(ModpackImporter::class);
         $newDir = $importer->import($release, function (string $action, mixed $file) use ($release): void {
-            self::log($release, 'Importing: '.self::normalizeStringValue($file, 'unknown'));
+            self::log($release, 'Importing: '.ValueNormalizer::string($file, 'unknown'));
         });
         $release->extracted_path = $newDir;
         self::log($release, "Modpack imported to: {$newDir}");
@@ -141,7 +139,7 @@ class ReleaseResource extends Resource
         /** @var OverrideApplier $applier */
         $applier = app(OverrideApplier::class);
         $applier->apply($release, $newDir, $preparedDir, $remoteDir, function (string $action, mixed $name) use ($release): void {
-            self::log($release, 'Applying rule: '.self::normalizeStringValue($name, 'unknown'));
+            self::log($release, 'Applying rule: '.ValueNormalizer::string($name, 'unknown'));
         });
         $release->prepared_path = $preparedDir;
         self::log($release, "Overrides applied to: {$preparedDir}");

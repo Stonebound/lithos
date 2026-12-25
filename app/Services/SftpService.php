@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Models\ReleaseLog;
 use App\Models\Server;
+use App\Utils\ValueNormalizer;
 use Illuminate\Contracts\Concurrency\Driver;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Concurrency;
@@ -391,12 +392,12 @@ class SftpService
 
     protected function parallelUploadConnections(): int
     {
-        return max(1, $this->requireInt(config('services.sftp.parallel_upload_connections', 10), 'SFTP parallel upload connections'));
+        return max(1, ValueNormalizer::requireInt(config('services.sftp.parallel_upload_connections', 10), 'SFTP parallel upload connections'));
     }
 
     protected function parallelUploadDriver(): string
     {
-        return $this->requireString(config('services.sftp.parallel_upload_driver', 'process'), 'SFTP parallel upload driver');
+        return ValueNormalizer::requireString(config('services.sftp.parallel_upload_driver', 'process'), 'SFTP parallel upload driver');
     }
 
     /**
@@ -411,8 +412,8 @@ class SftpService
         $totalFiles = count($relativeFiles);
         $completedFiles = 0;
         $lastLoggedAt = microtime(true);
-        $logEveryFiles = max(1, $this->requireInt(config('services.sftp.progress_every_files', 100), 'SFTP progress file interval'));
-        $logEverySeconds = max(0.0, $this->requireFloat(config('services.sftp.progress_every_seconds', 3), 'SFTP progress time interval'));
+        $logEveryFiles = max(1, ValueNormalizer::requireInt(config('services.sftp.progress_every_files', 100), 'SFTP progress file interval'));
+        $logEverySeconds = max(0.0, ValueNormalizer::requireFloat(config('services.sftp.progress_every_seconds', 3), 'SFTP progress time interval'));
 
         return static function (string $relativePath) use ($releaseId, $worker, $totalFiles, &$completedFiles, &$lastLoggedAt, $logEveryFiles, $logEverySeconds): void {
             $completedFiles++;
@@ -449,12 +450,12 @@ class SftpService
     protected function serverConnectionConfig(Server $server): array
     {
         return [
-            'host' => $this->requireString($server->host, 'SFTP host'),
-            'port' => $this->requireInt($server->port, 'SFTP port'),
-            'username' => $this->requireString($server->username, 'SFTP username'),
-            'auth_type' => $this->requireString($server->auth_type, 'SFTP auth type'),
-            'password' => $this->nullableString($server->password, 'SFTP password'),
-            'private_key_path' => $this->nullableString($server->private_key_path, 'SFTP private key path'),
+            'host' => ValueNormalizer::requireString($server->host, 'SFTP host'),
+            'port' => ValueNormalizer::requireInt($server->port, 'SFTP port'),
+            'username' => ValueNormalizer::requireString($server->username, 'SFTP username'),
+            'auth_type' => ValueNormalizer::requireString($server->auth_type, 'SFTP auth type'),
+            'password' => ValueNormalizer::nullableString($server->password),
+            'private_key_path' => ValueNormalizer::nullableString($server->private_key_path),
         ];
     }
 
@@ -539,36 +540,9 @@ class SftpService
         return null;
     }
 
-    private function requireFloat(mixed $value, string $label): float
-    {
-        if (is_float($value) || is_int($value)) {
-            return (float) $value;
-        }
-
-        if (is_numeric($value)) {
-            return (float) $value;
-        }
-
-        throw new \RuntimeException($label.' is missing or invalid.');
-    }
-
     private function remoteEntryType(mixed $meta): ?int
     {
-        if (! is_array($meta)) {
-            return null;
-        }
-
-        $type = $meta['type'] ?? null;
-
-        if (is_int($type)) {
-            return $type;
-        }
-
-        if (is_numeric($type)) {
-            return (int) $type;
-        }
-
-        return null;
+        return is_array($meta) ? ValueNormalizer::nullableInt($meta['type'] ?? null) : null;
     }
 
     /**
@@ -581,48 +555,13 @@ class SftpService
         }
 
         return [
-            'worker' => $this->requireInt($result['worker'] ?? null, 'SFTP worker number'),
-            'status' => $this->requireString($result['status'] ?? null, 'SFTP worker status'),
-            'uploaded_files' => $this->requireInt($result['uploaded_files'] ?? null, 'SFTP uploaded file count'),
-            'first_file' => $this->nullableString($result['first_file'] ?? null, 'SFTP first uploaded file'),
-            'last_file' => $this->nullableString($result['last_file'] ?? null, 'SFTP last uploaded file'),
-            'failed_file' => $this->nullableString($result['failed_file'] ?? null, 'SFTP failed file name'),
-            'error' => $this->nullableString($result['error'] ?? null, 'SFTP worker error'),
+            'worker' => ValueNormalizer::requireInt($result['worker'] ?? null, 'SFTP worker number'),
+            'status' => ValueNormalizer::requireString($result['status'] ?? null, 'SFTP worker status'),
+            'uploaded_files' => ValueNormalizer::requireInt($result['uploaded_files'] ?? null, 'SFTP uploaded file count'),
+            'first_file' => ValueNormalizer::nullableString($result['first_file'] ?? null),
+            'last_file' => ValueNormalizer::nullableString($result['last_file'] ?? null),
+            'failed_file' => ValueNormalizer::nullableString($result['failed_file'] ?? null),
+            'error' => ValueNormalizer::nullableString($result['error'] ?? null),
         ];
-    }
-
-    private function requireString(mixed $value, string $label): string
-    {
-        if (is_string($value) && $value !== '') {
-            return $value;
-        }
-
-        if (is_int($value) || is_float($value)) {
-            return (string) $value;
-        }
-
-        throw new \RuntimeException($label.' is missing or invalid.');
-    }
-
-    private function nullableString(mixed $value, string $label): ?string
-    {
-        if ($value === null) {
-            return null;
-        }
-
-        return $this->requireString($value, $label);
-    }
-
-    private function requireInt(mixed $value, string $label): int
-    {
-        if (is_int($value)) {
-            return $value;
-        }
-
-        if (is_numeric($value)) {
-            return (int) $value;
-        }
-
-        throw new \RuntimeException($label.' is missing or invalid.');
     }
 }

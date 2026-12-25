@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace App\Jobs;
 
-use App\Concerns\NormalizesStringValues;
 use App\Enums\ReleaseStatus;
 use App\Models\Release;
+use App\Utils\ValueNormalizer;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Carbon;
@@ -14,7 +14,6 @@ use Illuminate\Support\Facades\Storage;
 
 class CleanupOldReleases implements ShouldQueue
 {
-    use NormalizesStringValues;
     use Queueable;
 
     public int $timeout = 3600;
@@ -79,7 +78,7 @@ class CleanupOldReleases implements ShouldQueue
             return;
         }
 
-        foreach (self::normalizeStringList($disk->files($base)) as $f) {
+        foreach (ValueNormalizer::stringList($disk->files($base)) as $f) {
             $path = $disk->path($f);
             if (! file_exists($path)) {
                 continue;
@@ -97,10 +96,10 @@ class CleanupOldReleases implements ShouldQueue
             $disk->delete($f);
         }
 
-        foreach (self::normalizeStringList($disk->directories($base)) as $dir) {
+        foreach (ValueNormalizer::stringList($disk->directories($base)) as $dir) {
             // get timestamp from the files in the directory; if all files are older than cutoff, delete
             $old = true;
-            $files = self::normalizeStringList($disk->allFiles($dir));
+            $files = ValueNormalizer::stringList($disk->allFiles($dir));
 
             if (empty($files)) {
                 $old = true;

@@ -4,8 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Providers;
 
-use App\Concerns\NormalizesRecordLists;
-use App\Concerns\NormalizesStringValues;
+use App\Utils\ValueNormalizer;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Http;
@@ -14,9 +13,6 @@ use RuntimeException;
 
 class CurseForgeProvider implements ProviderInterface
 {
-    use NormalizesRecordLists;
-    use NormalizesStringValues;
-
     protected function apiKey(): ?string
     {
         $apiKey = Config::string('services.curseforge.key', '');
@@ -48,14 +44,14 @@ class CurseForgeProvider implements ProviderInterface
         if ($response->status() >= 400) {
             throw new RuntimeException('CurseForge listVersions failed (status '.$response->status().')');
         }
-        $data = self::normalizeRecordList($response->json('data'));
+        $data = ValueNormalizer::recordList($response->json('data'));
         /** @var array<int, array{id: int|string, name: string}> $versions */
         $versions = [];
 
         foreach ($data as $file) {
             $versions[] = [
-                'id' => $this->requireIntOrString($file['id'] ?? null, 'CurseForge file id'),
-                'name' => self::normalizeStringValue($file['displayName'] ?? $file['fileName'] ?? $file['id'] ?? 'unknown', 'unknown'),
+                'id' => ValueNormalizer::requireIntOrString($file['id'] ?? null, 'CurseForge file id'),
+                'name' => ValueNormalizer::string($file['displayName'] ?? $file['fileName'] ?? $file['id'] ?? 'unknown', 'unknown'),
             ];
         }
 
@@ -75,21 +71,21 @@ class CurseForgeProvider implements ProviderInterface
         if ($fileResponse->status() >= 400) {
             throw new RuntimeException('CurseForge file metadata failed (status '.$fileResponse->status().')');
         }
-        $fileData = $this->responseRecord($fileResponse->json('data'));
+        $fileData = ValueNormalizer::record($fileResponse->json('data'));
 
         $serverPackId = $fileData['serverPackFileId'] ?? null;
-        $downloadUrl = $this->nullableStringValue($fileData['downloadUrl'] ?? null);
+        $downloadUrl = ValueNormalizer::nullableString($fileData['downloadUrl'] ?? null);
 
         // Prefer the server pack additional file when available
         if ($serverPackId) {
             /** @var Response $serverPackResp */
             $serverPackResp = Http::withHeaders(['x-api-key' => (string) $this->apiKey()])
                 ->timeout(30)
-                ->get('https://api.curseforge.com/v1/mods/'.$providerPackId.'/files/'.$this->requireIntOrString($serverPackId, 'CurseForge server pack file id'));
+                ->get('https://api.curseforge.com/v1/mods/'.$providerPackId.'/files/'.ValueNormalizer::requireIntOrString($serverPackId, 'CurseForge server pack file id'));
             if ($serverPackResp->status() >= 400) {
                 throw new RuntimeException('CurseForge server pack metadata failed (status '.$serverPackResp->status().')');
             }
-            $downloadUrl = $this->nullableStringValue($serverPackResp->json('data.downloadUrl')) ?? $downloadUrl;
+            $downloadUrl = ValueNormalizer::nullableString($serverPackResp->json('data.downloadUrl')) ?? $downloadUrl;
         }
         if (! $downloadUrl) {
             throw new RuntimeException('Download URL missing for CurseForge file.');
@@ -106,40 +102,5 @@ class CurseForgeProvider implements ProviderInterface
         $path = Storage::disk('local')->path($relativePath);
 
         return ['type' => 'zip', 'path' => $path];
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    private function responseRecord(mixed $data): array
-    {
-        if (! is_array($data)) {
-            return [];
-        }
-
-        /** @var array<string, mixed> $data */
-        return $data;
-    }
-
-    private function requireIntOrString(mixed $value, string $label): int|string
-    {
-        if (is_int($value) || is_string($value)) {
-            return $value;
-        }
-
-        if (is_float($value)) {
-            return (int) $value;
-        }
-
-        throw new RuntimeException($label.' is missing or invalid.');
-    }
-
-    private function nullableStringValue(mixed $value): ?string
-    {
-        if ($value === null) {
-            return null;
-        }
-
-        return self::normalizeStringValue($value, 'unknown');
     }
 }

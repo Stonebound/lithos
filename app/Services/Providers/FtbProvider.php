@@ -4,8 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Providers;
 
-use App\Concerns\NormalizesRecordLists;
-use App\Concerns\NormalizesStringValues;
+use App\Utils\ValueNormalizer;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
@@ -14,9 +13,6 @@ use Symfony\Component\Process\Process;
 
 class FtbProvider implements ProviderInterface
 {
-    use NormalizesRecordLists;
-    use NormalizesStringValues;
-
     protected function get(string $url): string
     {
         /** @var Response $response */
@@ -36,14 +32,14 @@ class FtbProvider implements ProviderInterface
         $body = $this->get('https://api.feed-the-beast.com/v1/modpacks/public/modpack/'.$providerPackId);
         $json = json_decode($body, true, flags: JSON_THROW_ON_ERROR);
         $payload = is_array($json) ? $json : [];
-        $versions = self::normalizeRecordList($payload['versions'] ?? []);
+        $versions = ValueNormalizer::recordList($payload['versions'] ?? []);
 
         /** @var array<int, array{id: int|string, name: string}> $out */
         $out = [];
         foreach ($versions as $ver) {
             $out[] = [
-                'id' => $this->requireIntOrString($ver['id'] ?? $ver['version'] ?? null, 'FTB version id'),
-                'name' => self::normalizeStringValue($ver['name'] ?? $ver['version'] ?? 'unknown', 'unknown'),
+                'id' => ValueNormalizer::requireIntOrString($ver['id'] ?? $ver['version'] ?? null, 'FTB version id'),
+                'name' => ValueNormalizer::string($ver['name'] ?? $ver['version'] ?? 'unknown', 'unknown'),
             ];
         }
 
@@ -103,18 +99,5 @@ class FtbProvider implements ProviderInterface
         }
 
         return ['type' => 'dir', 'path' => $targetDir];
-    }
-
-    private function requireIntOrString(mixed $value, string $label): int|string
-    {
-        if (is_int($value) || is_string($value)) {
-            return $value;
-        }
-
-        if (is_float($value)) {
-            return (int) $value;
-        }
-
-        throw new RuntimeException($label.' is missing or invalid.');
     }
 }

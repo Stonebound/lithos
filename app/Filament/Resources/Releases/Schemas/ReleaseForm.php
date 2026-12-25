@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\Releases\Schemas;
 
-use App\Concerns\NormalizesStringValues;
 use App\Enums\ReleaseStatus;
 use App\Livewire\Releases\ReleaseLogs;
 use App\Models\Release;
@@ -12,6 +11,7 @@ use App\Models\Server;
 use App\Services\PhpUploadLimit;
 use App\Services\Providers\ProviderInterface;
 use App\Services\Providers\ProviderResolver;
+use App\Utils\ValueNormalizer;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Select;
@@ -24,8 +24,6 @@ use Filament\Schemas\Schema;
 
 class ReleaseForm
 {
-    use NormalizesStringValues;
-
     public static function configure(Schema $schema): Schema
     {
         return $schema
@@ -102,7 +100,7 @@ class ReleaseForm
                         }
 
                         $versions = $provider->listVersions($server->provider_pack_id);
-                        $selectedVersionId = self::normalizeStringValue($state);
+                        $selectedVersionId = ValueNormalizer::string($state);
 
                         foreach ($versions as $ver) {
                             /** @var array{id: int|string, name: string} $ver */

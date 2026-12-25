@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace App\Filament\Resources\OverrideRules\Schemas;
 
-use App\Concerns\NormalizesStringValues;
 use App\Enums\OverrideRuleType;
+use App\Utils\ValueNormalizer;
 use Filament\Forms\Components\CodeEditor;
 use Filament\Forms\Components\CodeEditor\Enums\Language;
 use Filament\Forms\Components\FileUpload;
@@ -21,8 +21,6 @@ use Filament\Schemas\Schema;
 
 class OverrideRuleForm
 {
-    use NormalizesStringValues;
-
     public static function configure(Schema $schema): Schema
     {
         return $schema
@@ -73,7 +71,7 @@ class OverrideRuleForm
                     ->required(fn (Get $get): bool => self::selectedRuleType($get) !== OverrideRuleType::FileAdd)
                     ->hidden(fn (Get $get): bool => self::selectedRuleType($get) === OverrideRuleType::FileAdd)
                     ->dehydratedWhenHidden()
-                    ->dehydrateStateUsing(fn (mixed $state, Get $get): array => self::selectedRuleType($get) === OverrideRuleType::FileAdd ? ['*'] : self::normalizeStringList($state)),
+                    ->dehydrateStateUsing(fn (mixed $state, Get $get): array => self::selectedRuleType($get) === OverrideRuleType::FileAdd ? ['*'] : ValueNormalizer::stringList($state)),
                 // Inputs for file_add
                 Repeater::make('add_files')
                     ->label('Files to add')
@@ -89,7 +87,7 @@ class OverrideRuleForm
                             ->required(),
                     ])
                     ->afterStateHydrated(function (Set $set, Get $get): void {
-                        $payload = self::payloadArray($get('payload'));
+                        $payload = ValueNormalizer::record($get('payload'));
 
                         if (self::selectedRuleType($get) === OverrideRuleType::FileAdd) {
                             $files = $payload['files'] ?? null;
@@ -124,13 +122,13 @@ class OverrideRuleForm
                         OverrideRuleType::FileSkip,
                     ], true)
                         ? ''
-                        : (is_array($state) ? json_encode($state, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) : self::normalizeStringValue($state)))
+                        : (is_array($state) ? json_encode($state, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) : ValueNormalizer::string($state)))
                     ->dehydrateStateUsing(function (mixed $state, Get $get): array {
                         $type = self::selectedRuleType($get);
 
                         if ($type === OverrideRuleType::FileAdd) {
                             return [
-                                'files' => self::arrayValue($get('add_files')),
+                                'files' => ValueNormalizer::array($get('add_files')),
                                 'overwrite' => (bool) ($get('overwrite') ?? true),
                             ];
                         }
@@ -171,26 +169,5 @@ class OverrideRuleForm
         }
 
         return is_string($type) ? OverrideRuleType::tryFrom($type) : null;
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    private static function payloadArray(mixed $payload): array
-    {
-        if (! is_array($payload)) {
-            return [];
-        }
-
-        /** @var array<string, mixed> $payload */
-        return $payload;
-    }
-
-    /**
-     * @return array<int|string, mixed>
-     */
-    private static function arrayValue(mixed $value): array
-    {
-        return is_array($value) ? $value : [];
     }
 }

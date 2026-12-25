@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace App\Services;
 
-use App\Concerns\NormalizesStringValues;
 use App\Models\OverrideRule;
 use App\Models\Server;
+use App\Utils\ValueNormalizer;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -20,8 +20,6 @@ use Illuminate\Support\Str;
  */
 class RemoteSnapshotService
 {
-    use NormalizesStringValues;
-
     public function __construct(
         private SftpService $sftp,
         private PterodactylService $pterodactyl,
@@ -37,7 +35,7 @@ class RemoteSnapshotService
     {
         $onLog ??= static function (string $message, string $level): void {};
 
-        $include = self::normalizeStringList($server->include_paths);
+        $include = ValueNormalizer::stringList($server->include_paths);
         if ($include === []) {
             $include = SftpService::DEFAULT_SNAPSHOT_TOP_DIRS;
         }
