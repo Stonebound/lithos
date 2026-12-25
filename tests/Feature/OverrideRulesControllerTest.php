@@ -31,7 +31,7 @@ class OverrideRulesControllerTest extends TestCase
             ->set('data.servers', [])
             ->set('data.path_patterns', ['config/**/*.json'])
             ->set('data.type', 'json_patch')
-            ->set('data.payload', ['merge' => ['feature' => ['enabled' => true]]])
+            ->set('data.payload', json_encode(['merge' => ['feature' => ['enabled' => true]]], JSON_THROW_ON_ERROR))
             ->set('data.enabled', true)
             ->set('data.priority', 10)
             ->call('create')
