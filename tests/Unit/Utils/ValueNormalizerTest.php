@@ -38,7 +38,7 @@ class ValueNormalizerTest extends TestCase
         $this->assertSame('123', ValueNormalizer::requireString(123, 'Host'));
 
         $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessage('Host is missing or invalid.');
+        $this->expectExceptionMessageIsOrContains('Host is missing or invalid.');
 
         ValueNormalizer::requireString('', 'Host');
     }

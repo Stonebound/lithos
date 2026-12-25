@@ -18,6 +18,7 @@ use App\Models\Release;
 use App\Models\Server;
 use App\Services\DiffService;
 use App\Services\FileUtility;
+use App\Services\ModLoaderDetector;
 use App\Services\ModpackImporter;
 use App\Services\OverrideApplier;
 use App\Services\Providers\ProviderResolver;
@@ -250,6 +251,16 @@ class ReleaseResource extends Resource
             'provider_current_version' => $release->provider_version_id,
         ]);
         self::log($release, 'Deployment completed successfully.');
+
+        /** @var ModLoaderDetector $modLoaderDetector */
+        $modLoaderDetector = app(ModLoaderDetector::class);
+        $modLoader = $modLoaderDetector->detectForRelease($release);
+
+        if ($modLoader !== null) {
+            self::log($release, 'Modloader: '.$modLoader['name'].' '.$modLoader['version']);
+        } else {
+            self::log($release, 'Modloader: unknown');
+        }
     }
 
     private static function requireProviderPackId(Server $server): string

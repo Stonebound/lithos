@@ -113,6 +113,65 @@ class ReleaseLoggingTest extends TestCase
         $this->assertDatabaseHas('release_logs', ['message' => 'Worker 1 uploaded 1 files (uploaded_file.txt -> uploaded_file.txt)']);
         $this->assertDatabaseHas('release_logs', ['message' => 'Upload completed with 1 files across 1 connection(s).']);
         $this->assertDatabaseHas('release_logs', ['message' => 'Deployment completed successfully.']);
+        $this->assertSame('Modloader: unknown', $release->logs()->latest('id')->value('message'));
+    }
+
+    public function test_deploy_release_logs_detected_modloader_and_version_at_the_end(): void
+    {
+        Storage::fake('local');
+        Storage::disk('local')->put('modpacks/1/new/.manifest.json', json_encode([
+            'modPackTargets' => [
+                'modLoader' => [
+                    'name' => 'neoforge',
+                    'version' => '21.1.216',
+                ],
+            ],
+        ], JSON_THROW_ON_ERROR));
+        Storage::disk('local')->put('modpacks/1/prepared/mods/example.jar', 'content');
+
+        $server = Server::factory()->create();
+        $release = Release::factory()->create([
+            'server_id' => $server->id,
+            'extracted_path' => 'modpacks/1/new',
+            'prepared_path' => 'modpacks/1/prepared',
+            'status' => ReleaseStatus::Prepared,
+        ]);
+
+        $this->mock(SftpService::class, function (MockInterface $mock): void {
+            /** @var SFTP&MockInterface $sftp */
+            $sftp = Mockery::mock(SFTP::class);
+            $this->expectMock($mock, 'connect')->andReturn($sftp);
+            $this->expectMock($mock, 'syncServerDirectory')->andReturn([
+                'failed_workers' => 0,
+                'connections' => 1,
+                'uploaded_files' => 1,
+                'workers' => [
+                    [
+                        'worker' => 1,
+                        'status' => 'success',
+                        'uploaded_files' => 1,
+                        'first_file' => 'mods/example.jar',
+                        'last_file' => 'mods/example.jar',
+                        'failed_file' => null,
+                        'error' => null,
+                    ],
+                ],
+            ]);
+            $this->expectMock($mock, 'deleteRemoved');
+        });
+
+        ReleaseResource::deployRelease($release);
+
+        $latestTwoMessages = $release->logs()
+            ->latest('id')
+            ->limit(2)
+            ->pluck('message')
+            ->all();
+
+        $this->assertSame([
+            'Modloader: NeoForge 21.1.216',
+            'Deployment completed successfully.',
+        ], $latestTwoMessages);
     }
 
     public function test_deploy_release_checks_server_status_with_pterodactyl(): void
